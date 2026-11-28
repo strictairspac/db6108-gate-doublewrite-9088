@@ -1,8 +1,8 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Response
 
 from src.config.resources import engine
 from src.controllers.access import identity, operator
-from src.controllers.workbench import new_case, new_run
+from src.controllers.workbench import new_case, new_run, remove_case
 from src.schemas.cases import CaseEntry, CaseInput
 from src.schemas.runs import RunEntry, RunInput
 from src.services import cases
@@ -25,6 +25,12 @@ def case_detail(case_id: int):
 @router.post("", response_model=CaseEntry, status_code=201)
 def register(form: CaseInput, user=Depends(operator)):
     return new_case(form, user)
+
+
+@router.delete("/{case_id}", status_code=204)
+def delete_case(case_id: int, user=Depends(operator)):
+    remove_case(case_id, user)
+    return Response(status_code=204)
 
 
 @router.post("/{case_id}/runs", response_model=RunEntry, status_code=202)

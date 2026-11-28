@@ -8,6 +8,7 @@ from src.constants.job_state import JobState
 from src.domain import scenario
 from src.models.cases import cases
 from src.models.runs import runs
+from src.services import journal
 from src.services.audit import record
 from src.utils.serial import content_digest
 
@@ -57,4 +58,6 @@ def fail(job_failure):
 
 def finish(db, run_id, output):
     db.execute(update(runs).where(runs.c.id == run_id).values(**output, finished_at=int(time())))
+    row = db.execute(select(runs).where(runs.c.id == run_id)).mappings().first()
+    journal.append(db, "run", run_id, "upsert", journal.run_snapshot(row))
     record(db, str(output["status"]), "worker", "run", run_id)

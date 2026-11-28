@@ -8,6 +8,11 @@ def new_case(data, user):
         return cases.create(db, data, user["username"])
 
 
+def remove_case(case_id, user):
+    with engine.begin() as db:
+        cases.remove(db, case_id, user["username"])
+
+
 def new_run(case_id, data, user):
     with engine.begin() as db:
         run = runs.enqueue(db, case_id, data.parameter, user["username"])

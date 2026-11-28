@@ -7,7 +7,7 @@ from src.constants.job_state import JobState
 from src.domain.scenario import CONFIG
 from src.models.cases import cases
 from src.models.runs import runs
-from . import audit, cases as case_service
+from . import audit, cases as case_service, journal
 
 
 def query():
@@ -33,5 +33,6 @@ def enqueue(db, case_id, parameter, actor):
         case_id=case_id, status=JobState.QUEUED, parameter=parameter, actor=actor, created_at=int(time())
     ))
     run_id = change.inserted_primary_key[0]
+    journal.append(db, "run", run_id, "upsert", journal.run_snapshot(get(db, run_id)))
     audit.record(db, "enqueue", actor, "run", run_id)
     return get(db, run_id)

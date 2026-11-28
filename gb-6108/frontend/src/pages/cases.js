@@ -44,12 +44,28 @@ export async function casesPage(config, user, route) {
   const cases = await api.cases();
   const selected = cases.find(item => item.id === route.id) ?? cases.at(-1);
   const operator = user.role === "operator";
+  const feedback = errorText();
+  const removeButton = item => el("button", {class: "quiet", type: "button", onclick: async event => {
+    if (!confirm(`确认删除资料 ${item.code} 及其批次、签核？删除后可在演练区按备份时点恢复。`)) return;
+    event.target.disabled = true;
+    feedback.textContent = "";
+    try {
+      await api.deleteCase(item.id);
+      location.hash = "#cases";
+      window.dispatchEvent(new Event("hashchange"));
+    } catch (error) {
+      feedback.textContent = error.message;
+      event.target.disabled = false;
+    }
+  }}, "删除");
   return el("div", {class: "page"},
     pageHeading(config.modules[1], `${config.unit} · ${config.fixture}`),
     section("资料目录", cases.length ? table(["编号", "名称", "说明", "操作"], cases.map(item =>
       [item.code, item.title, item.description,
-        el("a", {href: `#cases/${item.id}`, "aria-current": item.id === selected?.id ? "true" : null}, "选用")]), "资料目录") :
-      empty("这里还没有资料。")),
+        el("span", {class: "row-actions"},
+          el("a", {href: `#cases/${item.id}`, "aria-current": item.id === selected?.id ? "true" : null}, "选用"),
+          operator ? removeButton(item) : null)]), "资料目录") :
+      empty("这里还没有资料。"), feedback),
     el("div", {class: "split case-split"},
       section(selected ? selected.title : "等待选择资料", selected ?
         [el("p", {}, selected.description), operator ? queueForm(config, selected) : empty("当前账号可查看此资料。"),

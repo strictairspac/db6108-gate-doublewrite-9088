@@ -8,6 +8,7 @@
 2. 故障页清单
 3. 双写复核
 4. 修复隔离单
+5. 演练区恢复
 
 字节级部分写入与页号、代次、内容校验，按已知持久线选择可恢复页。
 
@@ -16,6 +17,18 @@
 07:10–07:15 采集 N1 的 021–025 页；07:18–07:23 录入第二版启闭日志；07:25 按故障发生阶段造出二进制页；07:27 核对页号、代次和 SHA-256；07:28 检查退代拒绝；07:30 查看 N1-021 修复文本；07:35 为 N1-023 与 025 导出隔离证据。
 
 模拟页通过页号、代次、正文长度和字节内容计算校验和。双写持久化之后断电，可从正确代次的双写页恢复损坏目标页；持久前断电则保留前代。部分写入后若目标字节恰好与完整新版一致，校验通过并保留目标页。假设数据库已提供可信的持久代。模拟器在内存中选择可读取的页内容，MySQL 保存批单和复核结果。
+
+## 时点恢复演练区
+
+巡检资料误删后，值守在演练区按备份覆盖内的时点找回当时的证据，全程不影响现场接单与签核。
+
+- 登记、提交、执行、签核、删除在同一事务内追加变更日志并计算行指纹，备份只读日志、不锁业务表，封存与现场写入并发时接单和签核照常。
+- 操作员封存备份段，段内记录变更范围、条目数与摘要，段间以摘要链式衔接。
+- 发起恢复时选定一个备份覆盖内的时点，任务锁定该时点对应的日志位点；恢复纳入截至该时点已落库的变更，未结案的批次保留当时状态。worker 分批回放，中断后沿原时点续跑。
+- 回放完成后逐项核验：备份段链连续无缺段、段摘要与日志指纹一致、签核与原资料及证据指纹相符、恢复副本齐全。核验全部通过才发布并开放查询。
+- 遇到缺段或签核对不上原资料和证据指纹时，本次恢复标记失败，演练区仍展示上次核验通过的副本。发起任务时可选「演练注入」复演这两类故障。
+- 演练区只读，从接口查询恢复时点与证据：`GET /api/drill/recovery` 查看当前恢复时点，`GET /api/drill/evidence` 查看恢复的证据副本。
+
 
 ## 启动
 
@@ -35,7 +48,7 @@ docker compose up -d --build --wait
 
 | 登录名 | 角色 | 可执行操作 |
 |---|---|---|
-| operator | 资料操作员 | 登记业务资料、设置「撕裂写入前缀（字节，1–128）」、提交、查看和下载结果 |
+| operator | 资料操作员 | 登记业务资料、设置「撕裂写入前缀（字节，1–128）」、提交、查看和下载结果；删除资料、封存备份段、发起时点恢复 |
 | reviewer | 业务复核员 | 查看执行证据、签署单次复核、下载交接单 |
 | viewer | 只读观察员 | 查看资料、执行结果及审计，下载证据 |
 
@@ -52,7 +65,9 @@ docker compose up -d --build --wait
 
 从 `backend/src/domain/scenario.py` 修改业务入口和演示口径，运行 `docker compose up -d --build --wait` 查看变更。数据库表结构在 `backend/src/models` 和 `backend/migrations`，输入模型在 `backend/src/schemas`。业务页和请求接口在 `frontend/src/pages`、`frontend/src/api`。资料、执行、复核三个工作流实体各有独立表和 API；场景输入及结果保留在所属资料和批次中。
 
-角色枚举在 `backend/src/constants/roles.py`、`frontend/src/constants/roles.js`，用于服务端访问控制、账号初始化、前端导航与签署。批次状态在 `backend/src/constants/job_state.py`、`frontend/src/constants/states.js`，用于队列、状态 API、状态标记与轮询。登记、提交、完成和签署事件写入审计表。
+角色枚举在 `backend/src/constants/roles.py`、`frontend/src/constants/roles.js`，用于服务端访问控制、账号初始化、前端导航与签署。批次状态在 `backend/src/constants/job_state.py`、`frontend/src/constants/states.js`，用于队列、状态 API、状态标记与轮询；恢复任务状态在 `backend/src/constants/recovery_state.py`。登记、提交、完成、签署、删除、封存与恢复事件写入审计表。
+
+时点恢复新增四类表：`change_journal`（追加式变更日志与行指纹）、`backup_segments`（链式备份段）、`recovery_jobs`（锁定目标位点的恢复任务）、`drill_entries` 与 `drill_publication`（按任务版本化的演练区副本及发布指针）。业务写入与日志追加同事务提交；封存只读日志；恢复由 worker 分批回放，核验通过才移动发布指针。
 
 `COMPOSE_PROJECT_NAME` 设置栈名，`FRONTEND_PORT`、`BACKEND_PORT`、`DB_PORT` 设置端口。通过 `DB_PASSWORD`、`JWT_SECRET`、`DEMO_PASSWORD` 配置本地凭据。设置 `SEED_DEMO=false` 可关闭演示数据载入，此时数据库初始没有演示账号。数据库密码调整后，已有数据卷需在数据库内同步修改用户密码。
 
